@@ -30,6 +30,8 @@ pub struct App {
 
     // Deck view
     pub deck: Option<CardDeck>,
+    /// File of the most recently opened deck (absolute path), to be remembered for the next start
+    pub last_opened: Option<PathBuf>,
     /// Order in which the cards are shown (indices into `deck.flashcards`)
     pub order: Vec<usize>,
     pub current_card_index: usize,
@@ -50,6 +52,7 @@ impl App {
             entries: Vec::new(),
             selected: 0,
             deck: None,
+            last_opened: None,
             order: Vec::new(),
             current_card_index: 0,
             show_answer: false,
@@ -66,11 +69,27 @@ impl App {
 
         let mut app = Self::empty(shuffle);
         if path.is_file() {
-            let content = fs::read_to_string(path)?;
-            app.show_deck(parse_markdown_deck(path, &content));
+            app.open_deck_file(path)?;
         } else {
             app.change_dir(path.canonicalize()?)?;
         }
+        Ok(app)
+    }
+
+    /// Opens the deck at `path` inside the browser of its folder, so that `Esc` leads to the
+    /// folder with the deck selected. Used to continue with the last opened deck.
+    pub fn resume(path: &Path, shuffle: bool) -> Result<Self> {
+        let path = path.canonicalize()?;
+        let dir = path
+            .parent()
+            .ok_or_else(|| eyre!("Deck has no parent directory: {}", path.display()))?;
+
+        let mut app = Self::empty(shuffle);
+        app.change_dir(dir.to_path_buf())?;
+        if let Some(index) = app.entries.iter().position(|e| e.path == path) {
+            app.selected = index;
+        }
+        app.open_deck_file(&path)?;
         Ok(app)
     }
 
@@ -116,9 +135,7 @@ impl App {
 
         let result = match entry.kind {
             EntryKind::Parent | EntryKind::Directory => self.change_dir(entry.path.clone()),
-            EntryKind::Deck => fs::read_to_string(&entry.path)
-                .map(|content| self.show_deck(parse_markdown_deck(&entry.path, &content)))
-                .map_err(Into::into),
+            EntryKind::Deck => self.open_deck_file(&entry.path),
         };
 
         if let Err(err) = result {
@@ -150,6 +167,13 @@ impl App {
     }
 
     // --- Deck --------------------------------------------------------------
+
+    fn open_deck_file(&mut self, path: &Path) -> Result<()> {
+        let content = fs::read_to_string(path)?;
+        self.show_deck(parse_markdown_deck(path, &content));
+        self.last_opened = Some(path.canonicalize()?);
+        Ok(())
+    }
 
     pub fn show_deck(&mut self, deck: CardDeck) {
         self.deck = Some(deck);

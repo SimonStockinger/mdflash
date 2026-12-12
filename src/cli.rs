@@ -7,7 +7,8 @@ Usage:
   mdflash [OPTIONS] [PATH]
 
 Arguments:
-  [PATH]  A deck file (.md) or a directory of decks [default: .]
+  [PATH]  A deck file (.md) or a directory of decks
+          [default: the last opened deck, or . if there is none]
 
 Options:
   -s, --shuffle      Show the cards of each deck in random order
@@ -19,7 +20,8 @@ Short options can be combined, e.g. -sct";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    pub path: PathBuf,
+    /// `None` when no path was given: continue with the last opened deck
+    pub path: Option<PathBuf>,
     pub shuffle: bool,
     pub color: bool,
     pub transparent: bool,
@@ -75,7 +77,7 @@ where
     }
 
     Ok(Command::Run(Options {
-        path: path.unwrap_or_else(|| PathBuf::from(".")),
+        path,
         shuffle,
         color,
         transparent,

@@ -1,6 +1,7 @@
 pub mod app;
 pub mod cli;
 pub mod directory;
+pub mod last_deck;
 pub mod model;
 pub mod parsing;
 pub mod rendering;

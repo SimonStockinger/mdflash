@@ -1,4 +1,5 @@
 use std::env;
+use std::path::Path;
 
 use color_eyre::eyre::Result;
 use crossterm::event::{self, Event};
@@ -6,6 +7,7 @@ use ratatui::DefaultTerminal;
 
 use mdflash::app::App;
 use mdflash::cli::{Command, USAGE, parse_args};
+use mdflash::last_deck;
 use mdflash::rendering::views::render;
 use mdflash::theme::Theme;
 
@@ -24,13 +26,29 @@ fn main() -> Result<()> {
         }
     };
 
-    let mut app = App::open(&options.path, options.shuffle)?;
+    let state_file = last_deck::default_file();
+    let mut app = match options.path {
+        Some(path) => App::open(&path, options.shuffle)?,
+        None => open_last_deck(state_file.as_deref(), options.shuffle)?,
+    };
     let theme = Theme::new(options.color, options.transparent);
 
     let terminal = ratatui::init();
     let res = run(terminal, &mut app, &theme);
     ratatui::restore();
+
+    if let (Some(file), Some(deck)) = (&state_file, &app.last_opened) {
+        last_deck::save(file, deck);
+    }
     res
+}
+
+/// Continues with the last opened deck, or opens the current directory if there is none.
+fn open_last_deck(state_file: Option<&Path>, shuffle: bool) -> Result<App> {
+    state_file
+        .and_then(last_deck::load)
+        .and_then(|deck| App::resume(&deck, shuffle).ok())
+        .map_or_else(|| App::open(Path::new("."), shuffle), Ok)
 }
 
 // UI & Event Loop

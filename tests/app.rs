@@ -241,3 +241,38 @@ fn shuffle_flag_applies_to_decks_opened_from_directory() {
 fn opening_a_missing_path_fails() {
     assert!(App::open(Path::new("/definitely/not/here"), false).is_err());
 }
+
+// --- Last opened deck ----------------------------------------------------------
+
+#[test]
+fn opened_decks_are_remembered() {
+    let tmp = sample_tree("remember");
+    let mut app = App::open(tmp.path(), false).unwrap();
+    assert_eq!(app.last_opened, None);
+
+    app.handle_key(press(KeyCode::Char('G'))); // b_deck.md
+    app.handle_key(press(KeyCode::Enter));
+    assert_eq!(app.last_opened, Some(tmp.path().join("b_deck.md")));
+
+    let direct = App::open(&tmp.path().join("sub").join("inner.md"), false).unwrap();
+    assert_eq!(
+        direct.last_opened,
+        Some(tmp.path().join("sub").join("inner.md"))
+    );
+}
+
+#[test]
+fn resume_opens_the_deck_inside_its_folder() {
+    let tmp = sample_tree("resume");
+    let mut app = App::resume(&tmp.path().join("b_deck.md"), false).unwrap();
+
+    assert_eq!(app.screen, Screen::Deck);
+    assert_eq!(app.deck.as_ref().unwrap().title, "Bravo");
+
+    // Esc leads to the deck's folder with the deck selected, instead of quitting
+    app.handle_key(press(KeyCode::Esc));
+    assert!(!app.should_quit);
+    assert_eq!(app.screen, Screen::Directory);
+    assert_eq!(app.dir.as_deref(), Some(tmp.path()));
+    assert_eq!(app.selected_entry().unwrap().name, "b_deck.md");
+}

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use mdflash::cli::{Command, Options, parse_args};
 
+/// `path` is the given path argument; `""` means no path was given.
 fn run(path: &str, shuffle: bool) -> Command {
     run_with(path, shuffle, false)
 }
@@ -12,7 +13,7 @@ fn run_with(path: &str, shuffle: bool, color: bool) -> Command {
 
 fn run_full(path: &str, shuffle: bool, color: bool, transparent: bool) -> Command {
     Command::Run(Options {
-        path: PathBuf::from(path),
+        path: (!path.is_empty()).then(|| PathBuf::from(path)),
         shuffle,
         color,
         transparent,
@@ -20,8 +21,8 @@ fn run_full(path: &str, shuffle: bool, color: bool, transparent: bool) -> Comman
 }
 
 #[test]
-fn defaults_to_current_directory() {
-    assert_eq!(parse_args(Vec::<String>::new()), Ok(run(".", false)));
+fn no_path_means_last_deck() {
+    assert_eq!(parse_args(Vec::<String>::new()), Ok(run("", false)));
 }
 
 #[test]
@@ -31,7 +32,7 @@ fn path_only() {
 
 #[test]
 fn shuffle_flags_in_any_position() {
-    assert_eq!(parse_args(["-s"]), Ok(run(".", true)));
+    assert_eq!(parse_args(["-s"]), Ok(run("", true)));
     assert_eq!(
         parse_args(["--shuffle", "deck.md"]),
         Ok(run("deck.md", true))
@@ -74,7 +75,7 @@ fn color_is_off_by_default() {
 
 #[test]
 fn color_flags() {
-    assert_eq!(parse_args(["-c"]), Ok(run_with(".", false, true)));
+    assert_eq!(parse_args(["-c"]), Ok(run_with("", false, true)));
     assert_eq!(
         parse_args(["--color", "deck.md"]),
         Ok(run_with("deck.md", false, true))
@@ -83,7 +84,7 @@ fn color_flags() {
 
 #[test]
 fn combined_short_flags() {
-    assert_eq!(parse_args(["-sc"]), Ok(run_with(".", true, true)));
+    assert_eq!(parse_args(["-sc"]), Ok(run_with("", true, true)));
     assert_eq!(parse_args(["-cs", "d/"]), Ok(run_with("d/", true, true)));
     assert!(
         parse_args(["-sx"])
@@ -102,10 +103,15 @@ fn transparent_is_off_by_default() {
 
 #[test]
 fn transparent_flags() {
-    assert_eq!(parse_args(["-t"]), Ok(run_full(".", false, false, true)));
+    assert_eq!(parse_args(["-t"]), Ok(run_full("", false, false, true)));
     assert_eq!(
         parse_args(["--transparent", "deck.md"]),
         Ok(run_full("deck.md", false, false, true))
     );
-    assert_eq!(parse_args(["-sct"]), Ok(run_full(".", true, true, true)));
+    assert_eq!(parse_args(["-sct"]), Ok(run_full("", true, true, true)));
+}
+
+#[test]
+fn dot_opens_the_current_directory() {
+    assert_eq!(parse_args(["."]), Ok(run(".", false)));
 }

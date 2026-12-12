@@ -74,6 +74,7 @@ When is $f: \mathbb{R} \to \mathbb{R}$ continuous in $x_0$?::$\forall \varepsilo
 |---------|-------------|
 | **Directory browser** | Folders and decks with title and card count; open decks and switch folders without leaving the app |
 | **Shuffle** | Random card order with `--shuffle` or the `s` key; the deck file is never changed |
+| **Continue where you left off** | `mdflash` without a path reopens the last deck you studied |
 
 ## Installation
 **Prerequisites:**
@@ -94,7 +95,8 @@ mdflash is not yet published on crates.io or in other package managers.
 ## Usage
 
 ```bash
-mdflash                    # open the current directory
+mdflash                    # continue with the last opened deck
+mdflash .                  # open the current directory
 mdflash path/to/decks/     # open a directory
 mdflash path/to/deck.md    # open a deck directly
 mdflash -s deck.md         # shuffle the cards
@@ -110,6 +112,19 @@ mdflash --help             # show all options
 | `-c`, `--color` | Use colors (default: plain text styles only) |
 | `-t`, `--transparent` | Keep the terminal's background (default: dark grey) |
 | `-h`, `--help` | Print the help |
+
+### Last Opened Deck
+mdflash remembers the last deck you opened. Running `mdflash` without a path opens that deck again; `Esc` then leads to its folder. If no deck was saved yet or the file no longer exists, the current directory is opened instead. Pass a path (e.g. `mdflash .`) to open something else.
+
+The deck path is stored as plain text in a file named `last_deck`:
+
+| Platform | Location |
+|----------|----------|
+| Linux | `$XDG_STATE_HOME/mdflash/last_deck` (usually `~/.local/state/mdflash/last_deck`) |
+| macOS | `~/Library/Application Support/mdflash/last_deck` |
+| Windows | `%LOCALAPPDATA%\mdflash\last_deck` |
+
+Delete the file to make mdflash forget the deck.
 
 ### Keys
 <details>
@@ -136,7 +151,7 @@ mdflash --help             # show all options
 | `k` / `b` / `←` | Previous card |
 | `↓` / `↑` | Scroll the card |
 | `s` | Toggle shuffle (restarts the deck) |
-| `Esc` / `Backspace` | Back to the directory (quits if the deck was opened directly) |
+| `Esc` / `Backspace` | Back to the directory (quits if the deck was opened directly with `mdflash deck.md`) |
 | `q` | Quit |
 
 </details>

@@ -11,12 +11,16 @@ Arguments:
 
 Options:
   -s, --shuffle  Show the cards of each deck in random order
-  -h, --help     Print this help";
+  -c, --color    Use colors (default: plain text styles only)
+  -h, --help     Print this help
+
+Short options can be combined, e.g. -sc";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     pub path: PathBuf,
     pub shuffle: bool,
+    pub color: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,26 +37,42 @@ where
 {
     let mut path = None;
     let mut shuffle = false;
+    let mut color = false;
     let mut only_positional = false;
 
     for arg in args {
         let arg = arg.into();
-        if !only_positional && arg.starts_with('-') && arg != "-" {
-            match arg.as_str() {
+        let is_option = !only_positional && arg.starts_with('-') && arg != "-";
+
+        if !is_option {
+            if path.is_some() {
+                return Err(format!("Unexpected argument: {arg}\n\n{USAGE}"));
+            }
+            path = Some(PathBuf::from(arg));
+            continue;
+        }
+
+        let flags: Vec<String> = if arg.starts_with("--") {
+            vec![arg.clone()]
+        } else {
+            // Expand combined short options: -sc -> -s -c
+            arg.chars().skip(1).map(|c| format!("-{c}")).collect()
+        };
+
+        for flag in flags {
+            match flag.as_str() {
                 "-s" | "--shuffle" => shuffle = true,
+                "-c" | "--color" => color = true,
                 "-h" | "--help" => return Ok(Command::Help),
                 "--" => only_positional = true,
-                _ => return Err(format!("Unknown option: {arg}\n\n{USAGE}")),
+                _ => return Err(format!("Unknown option: {flag}\n\n{USAGE}")),
             }
-        } else if path.is_none() {
-            path = Some(PathBuf::from(arg));
-        } else {
-            return Err(format!("Unexpected argument: {arg}\n\n{USAGE}"));
         }
     }
 
     Ok(Command::Run(Options {
         path: path.unwrap_or_else(|| PathBuf::from(".")),
         shuffle,
+        color,
     }))
 }

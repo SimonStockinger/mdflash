@@ -2,7 +2,8 @@ use std::path::Path;
 
 use mdflash::model::CardKind;
 use mdflash::parsing::parse_markdown::*;
-use ratatui::style::{Color, Modifier};
+use mdflash::theme::Theme;
+use ratatui::style::Modifier;
 use ratatui::text::Line;
 
 fn span_texts(line: &Line) -> Vec<String> {
@@ -13,7 +14,7 @@ fn span_texts(line: &Line) -> Vec<String> {
 
 #[test]
 fn emphasis() {
-    let line = parse_markdown_line("a *i* **b** ***bi*** c");
+    let line = parse_markdown_line("a *i* **b** ***bi*** c", &Theme::plain());
     assert_eq!(span_texts(&line), ["a ", "i", " ", "b", " ", "bi", " c"]);
     assert!(line.spans[1].style.add_modifier.contains(Modifier::ITALIC));
     assert!(line.spans[3].style.add_modifier.contains(Modifier::BOLD));
@@ -21,44 +22,50 @@ fn emphasis() {
 
 #[test]
 fn snake_case_is_not_italic() {
-    let line = parse_markdown_line("use my_var_name here");
+    let line = parse_markdown_line("use my_var_name here", &Theme::plain());
     assert_eq!(span_texts(&line), ["use my_var_name here"]);
 }
 
 #[test]
 fn multiplication_is_not_italic() {
-    let line = parse_markdown_line("2 * 3 * 4");
+    let line = parse_markdown_line("2 * 3 * 4", &Theme::plain());
     assert_eq!(span_texts(&line), ["2 * 3 * 4"]);
 }
 
 #[test]
 fn code_span_is_protected() {
-    let line = parse_markdown_line("run `a_b * c` now");
+    let line = parse_markdown_line("run `a_b * c` now", &Theme::plain());
     assert_eq!(span_texts(&line), ["run ", "a_b * c", " now"]);
 }
 
 #[test]
 fn unclosed_code_is_literal() {
-    let line = parse_markdown_line("a ` b");
+    let line = parse_markdown_line("a ` b", &Theme::plain());
     assert_eq!(span_texts(&line), ["a ` b"]);
 }
 
 #[test]
 fn math_is_not_parsed_as_markdown() {
-    let line = parse_markdown_line(r"Sum $a_i * b_i$ done");
+    let line = parse_markdown_line(r"Sum $a_i * b_i$ done", &Theme::plain());
     assert_eq!(span_texts(&line), ["Sum ", "aᵢ * bᵢ", " done"]);
 }
 
 #[test]
 fn dollar_amounts_are_not_math() {
     assert_eq!(
-        parse_markdown_line("costs $5 and $10").to_string(),
+        parse_markdown_line("costs $5 and $10", &Theme::plain()).to_string(),
         "costs $5 and $10"
     );
-    assert_eq!(parse_markdown_line("a $ b $ c").to_string(), "a $ b $ c");
-    assert_eq!(parse_markdown_line(r"price \$5").to_string(), "price $5");
     assert_eq!(
-        parse_markdown_line("unclosed $x").to_string(),
+        parse_markdown_line("a $ b $ c", &Theme::plain()).to_string(),
+        "a $ b $ c"
+    );
+    assert_eq!(
+        parse_markdown_line(r"price \$5", &Theme::plain()).to_string(),
+        "price $5"
+    );
+    assert_eq!(
+        parse_markdown_line("unclosed $x", &Theme::plain()).to_string(),
         "unclosed $x"
     );
 }
@@ -66,29 +73,51 @@ fn dollar_amounts_are_not_math() {
 #[test]
 fn inline_and_single_line_block_math() {
     assert_eq!(
-        parse_markdown_line(r"Let $x \in \mathbb{R}$.").to_string(),
+        parse_markdown_line(r"Let $x \in \mathbb{R}$.", &Theme::plain()).to_string(),
         "Let x ∈ ℝ."
     );
-    assert_eq!(parse_markdown_line(r"$$\alpha$$").to_string(), "α");
+    assert_eq!(
+        parse_markdown_line(r"$$\alpha$$", &Theme::plain()).to_string(),
+        "α"
+    );
 }
 
 #[test]
 fn nested_code_in_bold() {
-    let line = parse_markdown_line("**use `x`**");
+    let line = parse_markdown_line("**use `x`**", &Theme::colored());
     assert_eq!(span_texts(&line), ["use ", "x"]);
     assert!(line.spans[1].style.add_modifier.contains(Modifier::BOLD));
-    assert_eq!(line.spans[1].style.bg, Some(Color::Rgb(45, 45, 45)));
+    assert_eq!(line.spans[1].style.fg, Theme::colored().code.fg);
+}
+
+#[test]
+fn plain_theme_uses_no_colors() {
+    let line = parse_markdown_line("`code` $x$ **b**", &Theme::plain());
+    assert!(
+        line.spans
+            .iter()
+            .all(|s| s.style.fg.is_none() && s.style.bg.is_none())
+    );
+}
+
+#[test]
+fn colored_theme_colors_code_and_math() {
+    let theme = Theme::colored();
+    let line = parse_markdown_line("`code` $x$", &theme);
+    assert_eq!(line.spans[0].style.fg, theme.code.fg);
+    assert_eq!(line.spans[2].style.fg, theme.math.fg);
+    assert!(line.spans[0].style.fg.is_some());
 }
 
 #[test]
 fn escapes() {
-    let line = parse_markdown_line(r"\*not italic\*");
+    let line = parse_markdown_line(r"\*not italic\*", &Theme::plain());
     assert_eq!(span_texts(&line), ["*not italic*"]);
 }
 
 #[test]
 fn strikethrough() {
-    let line = parse_markdown_line("a ~~b~~ c");
+    let line = parse_markdown_line("a ~~b~~ c", &Theme::plain());
     assert_eq!(span_texts(&line), ["a ", "b", " c"]);
     assert!(
         line.spans[1]
@@ -100,14 +129,14 @@ fn strikethrough() {
 
 #[test]
 fn fenced_code_block() {
-    let text = parse_markdown_to_text("before\n```rust\nlet x = *y;\n```\nafter");
+    let text = parse_markdown_to_text("before\n```rust\nlet x = *y;\n```\nafter", &Theme::plain());
     let lines: Vec<String> = text.lines.iter().map(|l| l.to_string()).collect();
     assert_eq!(lines, ["before", "let x = *y;", "after"]);
 }
 
 #[test]
 fn multi_line_math_block() {
-    let text = parse_markdown_to_text("$$\n\\alpha +\n\\beta\n$$");
+    let text = parse_markdown_to_text("$$\n\\alpha +\n\\beta\n$$", &Theme::plain());
     let lines: Vec<String> = text.lines.iter().map(|l| l.to_string()).collect();
     assert_eq!(lines, ["   α + β"]);
 }

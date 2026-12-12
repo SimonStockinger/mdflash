@@ -1,9 +1,10 @@
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use std::path::Path;
 
 use crate::model::{CardDeck, CardKind, FlashCard};
 use crate::parsing::parse_latex::{convert_latex_symbols, find_inline_math_end};
+use crate::theme::Theme;
 
 /// Characters that can be escaped with a backslash to show them literally.
 const ESCAPABLE: &[char] = &['\\', '`', '*', '_', '~', '$', '=', ':', '#', '>', '|'];
@@ -18,16 +19,6 @@ pub struct ParsedMeta {
 // Rendering: Markdown (+ inline LaTeX) -> styled ratatui text
 // ---------------------------------------------------------------------------
 
-fn code_style() -> Style {
-    Style::default()
-        .fg(Color::Yellow)
-        .bg(Color::Rgb(45, 45, 45))
-}
-
-fn math_style() -> Style {
-    Style::default().fg(Color::LightCyan)
-}
-
 fn emphasis_style(marker_count: usize) -> Style {
     match marker_count {
         1 => Style::default().add_modifier(Modifier::ITALIC),
@@ -41,7 +32,7 @@ fn is_fence(line: &str) -> bool {
 }
 
 /// Renders a multi-line Markdown string, including fenced code blocks and `$$` math blocks.
-pub fn parse_markdown_to_text(input: &str) -> Text<'static> {
+pub fn parse_markdown_to_text(input: &str, theme: &Theme) -> Text<'static> {
     let mut lines = Vec::new();
     let mut in_fence = false;
     let mut math_block: Option<String> = None;
@@ -52,7 +43,7 @@ pub fn parse_markdown_to_text(input: &str) -> Text<'static> {
         if let Some(buf) = math_block.as_mut() {
             if let Some(last) = trimmed.strip_suffix("$$") {
                 buf.push_str(last);
-                lines.push(math_block_line(buf));
+                lines.push(math_block_line(buf, theme));
                 math_block = None;
             } else {
                 buf.push_str(trimmed);
@@ -67,7 +58,7 @@ pub fn parse_markdown_to_text(input: &str) -> Text<'static> {
         }
 
         if in_fence {
-            lines.push(Line::from(Span::styled(line.to_string(), code_style())));
+            lines.push(Line::from(Span::styled(line.to_string(), theme.code)));
             continue;
         }
 
@@ -79,26 +70,26 @@ pub fn parse_markdown_to_text(input: &str) -> Text<'static> {
             continue;
         }
 
-        lines.push(parse_markdown_line(line));
+        lines.push(parse_markdown_line(line, theme));
     }
 
     if let Some(buf) = math_block {
-        lines.push(math_block_line(&buf));
+        lines.push(math_block_line(&buf, theme));
     }
 
     Text::from(lines)
 }
 
-fn math_block_line(latex: &str) -> Line<'static> {
+fn math_block_line(latex: &str, theme: &Theme) -> Line<'static> {
     Line::from(Span::styled(
         format!("   {}", convert_latex_symbols(latex).trim()),
-        math_style(),
+        theme.math,
     ))
 }
 
 /// Renders a single line of inline Markdown: code spans, `$math$`, `~~strike~~`,
 /// `*italic*`, `**bold**`, `***both***` (and the `_` variants) and backslash escapes.
-pub fn parse_markdown_line(line: &str) -> Line<'static> {
+pub fn parse_markdown_line(line: &str, theme: &Theme) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut plain = String::new();
     let mut i = 0;
@@ -127,7 +118,7 @@ pub fn parse_markdown_line(line: &str) -> Line<'static> {
             && let Some(end) = rest[1..].find('`')
         {
             flush(&mut plain, &mut spans);
-            spans.push(Span::styled(rest[1..1 + end].to_string(), code_style()));
+            spans.push(Span::styled(rest[1..1 + end].to_string(), theme.code));
             i += end + 2;
             continue;
         }
@@ -138,7 +129,7 @@ pub fn parse_markdown_line(line: &str) -> Line<'static> {
                 if let Some(end) = body.find("$$") {
                     flush(&mut plain, &mut spans);
                     let converted = convert_latex_symbols(&body[..end]);
-                    spans.push(Span::styled(converted.trim().to_string(), math_style()));
+                    spans.push(Span::styled(converted.trim().to_string(), theme.math));
                     i += end + 4;
                     continue;
                 }
@@ -146,7 +137,7 @@ pub fn parse_markdown_line(line: &str) -> Line<'static> {
                 flush(&mut plain, &mut spans);
                 spans.push(Span::styled(
                     convert_latex_symbols(&rest[1..1 + end]),
-                    math_style(),
+                    theme.math,
                 ));
                 i += end + 2;
                 continue;
@@ -159,7 +150,7 @@ pub fn parse_markdown_line(line: &str) -> Line<'static> {
         {
             flush(&mut plain, &mut spans);
             let style = Style::default().add_modifier(Modifier::CROSSED_OUT);
-            push_nested(&mut spans, &body[..end], style);
+            push_nested(&mut spans, &body[..end], style, theme);
             i += end + 4;
             continue;
         }
@@ -178,7 +169,7 @@ pub fn parse_markdown_line(line: &str) -> Line<'static> {
 
             if can_open && let Some(end) = find_emphasis_close(after, c, run) {
                 flush(&mut plain, &mut spans);
-                push_nested(&mut spans, &after[..end], emphasis_style(run));
+                push_nested(&mut spans, &after[..end], emphasis_style(run), theme);
                 i += run + end + run;
                 continue;
             }
@@ -198,8 +189,8 @@ pub fn parse_markdown_line(line: &str) -> Line<'static> {
 
 /// Parses `inner` recursively so that nested formatting (e.g. code inside bold) works,
 /// then applies `style` on top.
-fn push_nested(spans: &mut Vec<Span<'static>>, inner: &str, style: Style) {
-    for span in parse_markdown_line(inner).spans {
+fn push_nested(spans: &mut Vec<Span<'static>>, inner: &str, style: Style, theme: &Theme) {
+    for span in parse_markdown_line(inner, theme).spans {
         spans.push(span.patch_style(style));
     }
 }

@@ -3,18 +3,18 @@ use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::widgets::{Block, BorderType, List, ListItem, Padding, Paragraph, Widget, Wrap};
 
-use crate::parse_latex::*;
-use crate::parse_markdown::parse_markdown_to_text;
-use crate::{AppMode, AppState, CardKind};
+use crate::app::{App, AppMode};
+use crate::model::CardKind;
+use crate::parsing::parse_markdown::parse_markdown_to_text;
 
-pub fn render(frame: &mut Frame, app_state: &AppState) {
-    match app_state.mode {
-        AppMode::Directory => render_directory_view(frame, app_state),
-        AppMode::DirectFile => render_card_view(frame, app_state),
+pub fn render(frame: &mut Frame, app: &App) {
+    match app.mode {
+        AppMode::Directory => render_directory_view(frame, app),
+        AppMode::DirectFile => render_card_view(frame, app),
     }
 }
 
-pub fn render_directory_view(frame: &mut Frame, app_state: &AppState) {
+pub fn render_directory_view(frame: &mut Frame, app: &App) {
     let [border_area] = Layout::vertical([Constraint::Fill(1)])
         .margin(1)
         .areas(frame.area());
@@ -28,15 +28,14 @@ pub fn render_directory_view(frame: &mut Frame, app_state: &AppState) {
         .fg(Color::DarkGray)
         .render(border_area, frame.buffer_mut());
 
-    let items = app_state
-        .data
+    let items = app
         .dir_files
         .iter()
         .filter(|path| {
             path.is_file()
                 && path
                     .extension()
-                    .map_or(false, |ext| ext.eq_ignore_ascii_case("md"))
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
         })
         .map(|path| {
             let name = path
@@ -51,8 +50,8 @@ pub fn render_directory_view(frame: &mut Frame, app_state: &AppState) {
     list.render(inner_area, frame.buffer_mut());
 }
 
-pub fn render_card_view(frame: &mut Frame, app_state: &AppState) {
-    let deck = match &app_state.deck {
+pub fn render_card_view(frame: &mut Frame, app: &App) {
+    let deck = match &app.deck {
         Some(d) => d,
         None => return,
     };
@@ -66,11 +65,7 @@ pub fn render_card_view(frame: &mut Frame, app_state: &AppState) {
     .split(frame.area());
 
     let progress = if !deck.flashcards.is_empty() {
-        format!(
-            "{}/{}",
-            app_state.current_card_index + 1,
-            deck.flashcards.len()
-        )
+        format!("{}/{}", app.current_card_index + 1, deck.flashcards.len())
     } else {
         "0/0".to_string()
     };
@@ -84,7 +79,7 @@ pub fn render_card_view(frame: &mut Frame, app_state: &AppState) {
         .style(Style::default().fg(Color::Cyan));
     title_block.render(chunks[0], frame.buffer_mut());
 
-    if let Some(card) = deck.flashcards.get(app_state.current_card_index) {
+    if let Some(card) = deck.flashcards.get(app.current_card_index) {
         let kind_badge = match card.kind {
             CardKind::SingleLine => " [Single-Line] ",
             CardKind::Reversed => " [Reversed ⇄] ",
@@ -92,22 +87,19 @@ pub fn render_card_view(frame: &mut Frame, app_state: &AppState) {
             CardKind::Cloze => " [Cloze] ",
         };
 
-        let title = if app_state.show_answer {
+        let title = if app.show_answer {
             format!(" Card (Revealed){} ", kind_badge)
         } else {
             format!(" Card{} ", kind_badge)
         };
 
-        let question_rendered = render_math_in_text(&card.question);
-
-        let raw_text = if app_state.show_answer {
-            let answer_rendered = render_math_in_text(&card.answer);
+        let raw_text = if app.show_answer {
             format!(
                 "{}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n{}",
-                question_rendered, answer_rendered
+                card.question, card.answer
             )
         } else {
-            format!("{}\n", question_rendered)
+            card.question.clone()
         };
 
         let styled_text = parse_markdown_to_text(&raw_text);
@@ -118,13 +110,13 @@ pub fn render_card_view(frame: &mut Frame, app_state: &AppState) {
                     .title(title)
                     .border_type(BorderType::Double)
                     .padding(Padding::symmetric(3, 2))
-                    .fg(if app_state.show_answer {
+                    .fg(if app.show_answer {
                         Color::Green
                     } else {
                         Color::Yellow
                     }),
             )
-            .scroll((app_state.scroll_offset, 0))
+            .scroll((app.scroll_offset, 0))
             .wrap(Wrap { trim: false });
 
         card_block.render(chunks[1], frame.buffer_mut());

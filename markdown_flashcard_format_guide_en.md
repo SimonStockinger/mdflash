@@ -67,7 +67,7 @@ tags:
   - flashcards
   - sql
   - databases
-2026-09-03
+date: 2026-09-03
 author: Name
 ---
 

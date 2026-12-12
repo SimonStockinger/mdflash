@@ -1,426 +1,498 @@
-pub fn render_math_in_text(input: &str) -> String {
-    let mut out = String::new();
-    let mut chars = input.chars().peekable();
+//! Converts LaTeX math into plain Unicode text for the terminal.
+//!
+//! The converter is a small tokenizer: every `\command` is read as a whole name and then
+//! looked up, so commands that share a prefix (`\to` / `\top`, `\sim` / `\simeq`, ...)
+//! can never interfere with each other.
 
-    while let Some(ch) = chars.next() {
-        if ch == '$' {
-            let is_block = chars.peek() == Some(&'$');
-            if is_block {
-                chars.next();
-            }
-
-            let mut formula = String::new();
-            let mut closed = false;
-
-            while let Some(c) = chars.next() {
-                if c == '$' {
-                    if is_block {
-                        if chars.peek() == Some(&'$') {
-                            chars.next();
-                            closed = true;
-                            break;
-                        } else {
-                            formula.push(c);
-                        }
-                    } else {
-                        closed = true;
-                        break;
-                    }
-                } else {
-                    formula.push(c);
-                }
-            }
-
-            if closed {
-                let converted = convert_latex_symbols(&formula);
-                if is_block {
-                    out.push_str(&format!("\n   {}\n", converted.trim()));
-                } else {
-                    out.push_str(&converted);
-                }
-            } else {
-                if is_block {
-                    out.push_str("$$");
-                } else {
-                    out.push('$');
-                }
-                out.push_str(&formula);
-            }
-        } else {
-            out.push(ch);
-        }
+/// Returns the byte index of the `$` that closes an inline formula, where `body` is the
+/// text right after the opening `$`.
+///
+/// Follows the Pandoc rules so that prices like "$5 and $10" are not treated as math:
+/// the opening `$` must be followed by a non-space character, the closing `$` must be
+/// preceded by a non-space character and must not be followed by a digit.
+pub fn find_inline_math_end(body: &str) -> Option<usize> {
+    if body.is_empty() || body.starts_with(char::is_whitespace) {
+        return None;
     }
 
+    for (i, _) in body.match_indices('$') {
+        if i == 0 {
+            return None;
+        }
+        let prev = body[..i].chars().next_back()?;
+        if prev.is_whitespace() || prev == '\\' {
+            continue;
+        }
+        if body[i + 1..].starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        return Some(i);
+    }
+    None
+}
+
+/// Converts a single LaTeX formula (without the surrounding `$`) into Unicode text.
+pub fn convert_latex_symbols(latex: &str) -> String {
+    convert_sub_and_superscripts(&convert_commands(latex))
+}
+
+/// Replaces every `\command` (including its arguments) with its Unicode equivalent.
+fn convert_commands(input: &str) -> String {
+    let mut out = String::new();
+    let mut rest = input;
+
+    while let Some(pos) = rest.find('\\') {
+        out.push_str(&rest[..pos]);
+        rest = &rest[pos + 1..];
+
+        let name_len = rest
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(rest.len());
+
+        // Control symbols like `\,` `\{` `\\`
+        if name_len == 0 {
+            let Some(c) = rest.chars().next() else {
+                out.push('\\');
+                break;
+            };
+            rest = &rest[c.len_utf8()..];
+            match c {
+                ',' | ';' | ':' | ' ' => out.push(' '),
+                '!' => {}
+                '{' | '}' | '$' | '%' | '&' | '#' => out.push(c),
+                '|' => out.push('‖'),
+                _ => {
+                    out.push('\\');
+                    out.push(c);
+                }
+            }
+            continue;
+        }
+
+        let name = &rest[..name_len];
+        rest = &rest[name_len..];
+        rest = convert_command(name, rest, &mut out);
+    }
+
+    out.push_str(rest);
     out
 }
 
-pub fn convert_latex_symbols(latex: &str) -> String {
-    let mut s = latex.to_string();
-
-    // Resolve dots BEFORE the accents
-    s = s.replace(r"\dots", "…");
-    s = s.replace(r"\cdots", "⋯");
-    s = s.replace(r"\ddots", "⋱");
-    s = s.replace(r"\vdots", "⋮");
-
-    // Only then accents and other commands...
-    s = replace_accents(&s);
-    // ...
-
-    // 1. Specific environments & fractions
-    s = replace_matrix_environments(&s);
-    s = replace_binom(&s);
-    s = replace_frac_cmd(&s, r"\tfrac");
-    s = replace_frac_cmd(&s, r"\dfrac");
-    s = replace_frac_cmd(&s, r"\frac");
-
-    // 2. Unary commands & accents
-    s = replace_accents(&s);
-    s = replace_unary_cmd(&s, r"\sqrt", "√");
-    s = replace_unary_cmd(&s, r"\textbf", "");
-    s = replace_unary_cmd(&s, r"\mathrm", "");
-    s = replace_unary_cmd(&s, r"\mathbf", "");
-    s = replace_unary_cmd(&s, r"\mathit", "");
-    s = replace_unary_cmd(&s, r"\text", "");
-
-    // 3. Clean up delimiters & spacing
-    s = s.replace(r"\left", "");
-    s = s.replace(r"\right", "");
-    s = s.replace(r"\,", " ");
-    s = s.replace(r"\;", " ");
-    s = s.replace(r"\!", "");
-    s = s.replace(r"\quad", "   ");
-    s = s.replace(r"\qquad", "      ");
-    s = s.replace(r"\{", "{");
-    s = s.replace(r"\}", "}");
-
-    // 4. Match modulo & related BEFORE \pm
-    s = replace_unary_cmd(&s, r"\pmod", " mod ");
-    s = s.replace(r"\bmod", " mod ");
-
-    // 5. Cryptography operators
-    s = s.replace(r"\oplus", "⊕");
-    s = s.replace(r"\otimes", "⊗");
-    s = s.replace(r"\odot", "⊙");
-
-    // 6. Blackboard bold & number sets
-    s = s.replace(r"\mathbb{R}", "ℝ");
-    s = s.replace(r"\mathbb{N}", "ℕ");
-    s = s.replace(r"\mathbb{Z}", "ℤ");
-    s = s.replace(r"\mathbb{Q}", "ℚ");
-    s = s.replace(r"\mathbb{C}", "ℂ");
-    s = s.replace(r"\mathbb{P}", "ℙ");
-
-    // 7. Large operators & calculus
-    s = s.replace(r"\sum", "∑");
-    s = s.replace(r"\prod", "∏");
-    s = s.replace(r"\coprod", "∐");
-    s = s.replace(r"\int", "∫");
-    s = s.replace(r"\iint", "∬");
-    s = s.replace(r"\iiint", "∭");
-    s = s.replace(r"\oint", "∮");
-    s = s.replace(r"\partial", "∂");
-    s = s.replace(r"\nabla", "∇");
-    s = s.replace(r"\infty", "∞");
-
-    // 8. Standard math functions
-    for func in &[
-        "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh",
-        "tanh", "coth", "ln", "log", "exp", "lim", "sup", "inf", "max", "min", "det", "deg", "gcd",
-        "Pr",
-    ] {
-        s = s.replace(&format!(r"\{func}"), func);
-    }
-
-    // 9. Logic & arrows
-    s = s.replace(r"\iff", "⟺");
-    s = s.replace(r"\implies", "⟹");
-    s = s.replace(r"\impliedby", "⟸");
-    s = s.replace(r"\longleftrightarrow", "⟷");
-    s = s.replace(r"\leftrightarrow", "↔");
-    s = s.replace(r"\rightarrow", "→");
-    s = s.replace(r"\to", "→");
-    s = s.replace(r"\leftarrow", "←");
-    s = s.replace(r"\mapsto", "↦");
-    s = s.replace(r"\uparrow", "↑");
-    s = s.replace(r"\downarrow", "↓");
-    s = s.replace(r"\forall", "∀");
-    s = s.replace(r"\exists", "∃");
-    s = s.replace(r"\nexists", "∄");
-    s = s.replace(r"\land", "∧");
-    s = s.replace(r"\lor", "∨");
-    s = s.replace(r"\neg", "¬");
-    s = s.replace(r"\top", "⊤");
-    s = s.replace(r"\bot", "⊥");
-    s = s.replace(r"\vdash", "⊢");
-    s = s.replace(r"\vDash", "⊨");
-    s = s.replace(r"\qed", "∎");
-
-    // 10. Set theory & relations
-    s = s.replace(r"\notin", "∉");
-    s = s.replace(r"\in", "∈");
-    s = s.replace(r"\subseteq", "⊆");
-    s = s.replace(r"\supseteq", "⊇");
-    s = s.replace(r"\subsetneq", "⊊");
-    s = s.replace(r"\supset", "⊃");
-    s = s.replace(r"\subset", "⊂");
-    s = s.replace(r"\cup", "∪");
-    s = s.replace(r"\cap", "∩");
-    s = s.replace(r"\setminus", "∖");
-    s = s.replace(r"\emptyset", "∅");
-    s = s.replace(r"\empty", "∅");
-
-    // 11. Arithmetic & comparison
-    s = s.replace(r"\pm", "±");
-    s = s.replace(r"\mp", "∓");
-    s = s.replace(r"\cdot", "·");
-    s = s.replace(r"\times", "×");
-    s = s.replace(r"\div", "÷");
-    s = s.replace(r"\ast", "∗");
-    s = s.replace(r"\star", "⋆");
-    s = s.replace(r"\circ", "∘");
-    s = s.replace(r"\bullet", "•");
-    s = s.replace(r"\leq", "≤");
-    s = s.replace(r"\le", "≤");
-    s = s.replace(r"\geq", "≥");
-    s = s.replace(r"\ge", "≥");
-    s = s.replace(r"\neq", "≠");
-    s = s.replace(r"\ne", "≠");
-    s = s.replace(r"\approx", "≈");
-    s = s.replace(r"\equiv", "≡");
-    s = s.replace(r"\sim", "∼");
-    s = s.replace(r"\simeq", "≃");
-    s = s.replace(r"\cong", "≅");
-    s = s.replace(r"\propto", "∝");
-    s = s.replace(r"\parallel", "∥");
-    s = s.replace(r"\perp", "⟂");
-    s = s.replace(r"\dots", "…");
-    s = s.replace(r"\cdots", "⋯");
-    s = s.replace(r"\ddots", "⋱");
-    s = s.replace(r"\vdots", "⋮");
-
-    // 12. Greek letters
-    s = s.replace(r"\alpha", "α");
-    s = s.replace(r"\beta", "β");
-    s = s.replace(r"\gamma", "γ");
-    s = s.replace(r"\Gamma", "Γ");
-    s = s.replace(r"\delta", "δ");
-    s = s.replace(r"\Delta", "Δ");
-    s = s.replace(r"\epsilon", "ε");
-    s = s.replace(r"\varepsilon", "ε");
-    s = s.replace(r"\zeta", "ζ");
-    s = s.replace(r"\eta", "η");
-    s = s.replace(r"\theta", "θ");
-    s = s.replace(r"\vartheta", "ϑ");
-    s = s.replace(r"\Theta", "Θ");
-    s = s.replace(r"\iota", "ι");
-    s = s.replace(r"\kappa", "κ");
-    s = s.replace(r"\lambda", "λ");
-    s = s.replace(r"\Lambda", "Λ");
-    s = s.replace(r"\mu", "μ");
-    s = s.replace(r"\nu", "ν");
-    s = s.replace(r"\xi", "ξ");
-    s = s.replace(r"\Xi", "Ξ");
-    s = s.replace(r"\pi", "π");
-    s = s.replace(r"\varpi", "ϖ");
-    s = s.replace(r"\Pi", "Π");
-    s = s.replace(r"\rho", "ρ");
-    s = s.replace(r"\varrho", "ϱ");
-    s = s.replace(r"\sigma", "σ");
-    s = s.replace(r"\varsigma", "ς");
-    s = s.replace(r"\Sigma", "Σ");
-    s = s.replace(r"\tau", "τ");
-    s = s.replace(r"\upsilon", "υ");
-    s = s.replace(r"\Upsilon", "Υ");
-    s = s.replace(r"\phi", "φ");
-    s = s.replace(r"\varphi", "ϕ");
-    s = s.replace(r"\Phi", "Φ");
-    s = s.replace(r"\chi", "χ");
-    s = s.replace(r"\psi", "ψ");
-    s = s.replace(r"\Psi", "Ψ");
-    s = s.replace(r"\omega", "ω");
-    s = s.replace(r"\Omega", "Ω");
-
-    convert_sub_and_superscripts(&s)
-}
-
-pub fn replace_accents(input: &str) -> String {
-    let mut res = input.to_string();
-    let accents = [
-        (r"\overline", '\u{0305}'), // Check longer commands first
-        (r"\ddot", '\u{0308}'),
-        (r"\check", '\u{030C}'),
-        (r"\tilde", '\u{0303}'),
-        (r"\vec", '\u{20D7}'),
-        (r"\hat", '\u{0302}'),
-        (r"\bar", '\u{0304}'),
-        (r"\dot", '\u{0307}'),
-    ];
-
-    for (cmd, mark) in accents {
-        while let Some(start) = res.find(cmd) {
-            let after = &res[start + cmd.len()..];
-            let trimmed_after = after.trim_start();
-            let lead_spaces = after.len() - trimmed_after.len();
-
-            if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                break;
+/// Handles a single command whose name has already been consumed.
+/// Returns the remaining input after the command's arguments.
+fn convert_command<'a>(name: &str, rest: &'a str, out: &mut String) -> &'a str {
+    match name {
+        "frac" | "dfrac" | "tfrac" => match take_two_args(rest) {
+            Some((num, den, after)) => {
+                out.push_str(&format!(
+                    "({} / {})",
+                    convert_commands(num).trim(),
+                    convert_commands(den).trim()
+                ));
+                after
             }
-
-            if trimmed_after.starts_with('{') {
-                if let Some(close) = find_matching_brace(trimmed_after) {
-                    let inner = &trimmed_after[1..close];
-                    let total_len = cmd.len() + lead_spaces + close + 1;
-                    let replacement: String = inner.chars().flat_map(|ch| [ch, mark]).collect();
-                    res.replace_range(start..start + total_len, &replacement);
-                    continue;
-                }
-            } else if let Some(first_ch) = trimmed_after.chars().next() {
-                let char_bytes = first_ch.len_utf8();
-                let total_len = cmd.len() + lead_spaces + char_bytes;
-                let replacement = format!("{}{}", first_ch, mark);
-                res.replace_range(start..start + total_len, &replacement);
-                continue;
+            None => unknown_command(name, rest, out),
+        },
+        "binom" => match take_two_args(rest) {
+            Some((n, k, after)) => {
+                out.push_str(&format!(
+                    "({} choose {})",
+                    convert_commands(n).trim(),
+                    convert_commands(k).trim()
+                ));
+                after
             }
-            break;
-        }
-    }
-    res
-}
-pub fn replace_unary_cmd(input: &str, cmd: &str, prefix: &str) -> String {
-    let mut res = input.to_string();
-    while let Some(start) = res.find(cmd) {
-        let after = &res[start + cmd.len()..];
-        if let Some(open) = after.find('{') {
-            if after[..open].trim().is_empty() {
-                if let Some(close) = find_matching_brace(&after[open..]) {
-                    let inner = &after[open + 1..open + close];
-                    let total_len = cmd.len() + open + close + 1;
-                    let replacement = format!("{}{}", prefix, inner);
-                    res.replace_range(start..start + total_len, &replacement);
-                    continue;
-                }
-            }
-        }
-        break;
-    }
-    res
-}
-
-pub fn replace_frac_cmd(input: &str, cmd: &str) -> String {
-    let mut res = input.to_string();
-    let cmd_len = cmd.len();
-
-    while let Some(start) = res.find(cmd) {
-        let after = &res[start + cmd_len..];
-        if let Some(open1) = after.find('{') {
-            if after[..open1].trim().is_empty() {
-                if let Some(close1) = find_matching_brace(&after[open1..]) {
-                    let num = &after[open1 + 1..open1 + close1];
-                    let rem = &after[open1 + close1 + 1..];
-                    if let Some(open2) = rem.find('{') {
-                        if rem[..open2].trim().is_empty() {
-                            if let Some(close2) = find_matching_brace(&rem[open2..]) {
-                                let den = &rem[open2 + 1..open2 + close2];
-                                let total_len = cmd_len + open1 + close1 + 1 + open2 + close2 + 1;
-                                let replacement = format!("({} / {})", num.trim(), den.trim());
-                                res.replace_range(start..start + total_len, &replacement);
-                                continue;
-                            }
-                        }
+            None => unknown_command(name, rest, out),
+        },
+        "sqrt" => {
+            let (index, rest) = take_optional_arg(rest);
+            match take_arg(rest) {
+                Some((arg, after)) => {
+                    if let Some(index) = index {
+                        out.push_str(&convert_sub_and_superscripts(&format!("^{{{index}}}")));
                     }
-                }
-            }
-        }
-        break;
-    }
-    res
-}
-
-pub fn replace_binom(input: &str) -> String {
-    let mut res = input.to_string();
-    while let Some(start) = res.find(r"\binom") {
-        let after = &res[start + 6..];
-        if let Some(open1) = after.find('{') {
-            if after[..open1].trim().is_empty() {
-                if let Some(close1) = find_matching_brace(&after[open1..]) {
-                    let n = &after[open1 + 1..open1 + close1];
-                    let rem = &after[open1 + close1 + 1..];
-                    if let Some(open2) = rem.find('{') {
-                        if rem[..open2].trim().is_empty() {
-                            if let Some(close2) = find_matching_brace(&rem[open2..]) {
-                                let k = &rem[open2 + 1..open2 + close2];
-                                let total_len = 6 + open1 + close1 + 1 + open2 + close2 + 1;
-                                let replacement = format!("({} choose {})", n.trim(), k.trim());
-                                res.replace_range(start..start + total_len, &replacement);
-                                continue;
-                            }
-                        }
+                    let inner = convert_commands(arg);
+                    let inner = inner.trim();
+                    if inner.chars().count() == 1 {
+                        out.push_str(&format!("√{inner}"));
+                    } else {
+                        out.push_str(&format!("√({inner})"));
                     }
+                    after
                 }
+                None => unknown_command(name, rest, out),
             }
         }
-        break;
-    }
-    res
-}
-
-pub fn replace_matrix_environments(input: &str) -> String {
-    let mut res = input.to_string();
-    let envs = [
-        ("matrix", "[", "]"),
-        ("pmatrix", "(", ")"),
-        ("bmatrix", "[", "]"),
-        ("vmatrix", "|", "|"),
-        ("Bmatrix", "{", "}"),
-    ];
-
-    for (env, left, right) in envs {
-        let begin_tag = format!(r"\begin{{{}}}", env);
-        let end_tag = format!(r"\end{{{}}}", env);
-
-        while let Some(start) = res.find(&begin_tag) {
-            if let Some(end) = res.find(&end_tag) {
-                if end > start {
-                    let content = &res[start + begin_tag.len()..end];
-                    let rows: Vec<String> = content
-                        .split(r"\\")
-                        .map(|row| {
-                            let cols: Vec<&str> = row.split('&').map(|c| c.trim()).collect();
-                            cols.join(", ")
-                        })
-                        .filter(|r| !r.is_empty())
-                        .collect();
-
-                    let replacement = format!("{} {} {}", left, rows.join(" ; "), right);
-                    res.replace_range(start..end + end_tag.len(), &replacement);
-                    continue;
-                }
+        "text" | "textbf" | "textit" | "textrm" | "texttt" | "mathrm" | "mathbf" | "mathit"
+        | "mathsf" | "mathtt" | "mathcal" | "operatorname" | "boldsymbol" => match take_arg(rest) {
+            Some((arg, after)) => {
+                out.push_str(&convert_commands(arg));
+                after
             }
-            break;
+            None => unknown_command(name, rest, out),
+        },
+        "mathbb" => match take_arg(rest) {
+            Some((arg, after)) => {
+                let arg = arg.trim();
+                out.push_str(blackboard(arg).unwrap_or(arg));
+                after
+            }
+            None => unknown_command(name, rest, out),
+        },
+        "pmod" => match take_arg(rest) {
+            Some((arg, after)) => {
+                out.push_str(&format!(" (mod {})", convert_commands(arg).trim()));
+                after
+            }
+            None => unknown_command(name, rest, out),
+        },
+        "begin" => convert_environment(rest, out),
+        "end" => take_arg(rest).map_or(rest, |(_, after)| after),
+        "left" | "right" | "bigl" | "bigr" | "Bigl" | "Bigr" | "big" | "Big" | "bigg" | "Bigg" => {
+            // `\left.` is an invisible delimiter
+            rest.strip_prefix('.').unwrap_or(rest)
+        }
+        "displaystyle" | "textstyle" | "limits" | "nolimits" => rest,
+        _ => {
+            if let Some(mark) = accent(name)
+                && let Some((arg, after)) = take_arg(rest)
+            {
+                let inner = convert_commands(arg);
+                for ch in inner.chars().filter(|c| !c.is_whitespace()) {
+                    out.push(ch);
+                    out.push(mark);
+                }
+                return after;
+            }
+            if let Some(symbol) = symbol(name) {
+                out.push_str(symbol);
+                return rest;
+            }
+            if MATH_FUNCTIONS.contains(&name) {
+                out.push_str(name);
+                return rest;
+            }
+            unknown_command(name, rest, out)
         }
     }
-    res
 }
 
+fn unknown_command<'a>(name: &str, rest: &'a str, out: &mut String) -> &'a str {
+    out.push('\\');
+    out.push_str(name);
+    rest
+}
+
+/// Converts `\begin{env} ... \end{env}`. `rest` starts right after `\begin`.
+fn convert_environment<'a>(rest: &'a str, out: &mut String) -> &'a str {
+    let Some((env, body)) = take_arg(rest) else {
+        out.push_str(r"\begin");
+        return rest;
+    };
+
+    let end_tag = format!(r"\end{{{env}}}");
+    let (content, after) = match body.find(&end_tag) {
+        Some(end) => (&body[..end], &body[end + end_tag.len()..]),
+        None => (body, ""),
+    };
+
+    let (left, right) = match env {
+        "pmatrix" => ("(", ")"),
+        "bmatrix" | "matrix" => ("[", "]"),
+        "vmatrix" => ("|", "|"),
+        "Vmatrix" => ("‖", "‖"),
+        "Bmatrix" | "cases" => ("{", "}"),
+        _ => ("", ""),
+    };
+
+    let rows: Vec<String> = content
+        .split(r"\\")
+        .map(|row| {
+            row.split('&')
+                .map(|cell| convert_commands(cell).trim().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .filter(|row| !row.is_empty())
+        .collect();
+
+    out.push_str(format!("{left} {} {right}", rows.join(" ; ")).trim());
+    after
+}
+
+/// Reads one argument: `{...}`, another `\command`, or a single character.
+fn take_arg(input: &str) -> Option<(&str, &str)> {
+    let s = input.trim_start();
+    let first = s.chars().next()?;
+
+    if first == '{' {
+        let close = find_matching_brace(s)?;
+        return Some((&s[1..close], &s[close + 1..]));
+    }
+
+    if first == '\\' {
+        let len = 1 + s[1..]
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(s.len() - 1);
+        let len = if len == 1 {
+            1 + s[1..].chars().next()?.len_utf8()
+        } else {
+            len
+        };
+        return Some((&s[..len], &s[len..]));
+    }
+
+    if first == '}' {
+        return None;
+    }
+
+    let len = first.len_utf8();
+    Some((&s[..len], &s[len..]))
+}
+
+fn take_two_args(input: &str) -> Option<(&str, &str, &str)> {
+    let (first, rest) = take_arg(input)?;
+    let (second, rest) = take_arg(rest)?;
+    Some((first, second, rest))
+}
+
+/// Reads an optional `[...]` argument, e.g. the root index of `\sqrt[3]{x}`.
+fn take_optional_arg(input: &str) -> (Option<&str>, &str) {
+    let s = input.trim_start();
+    if let Some(inner) = s.strip_prefix('[')
+        && let Some(close) = inner.find(']')
+    {
+        return (Some(&inner[..close]), &inner[close + 1..]);
+    }
+    (None, input)
+}
+
+/// Returns the byte index of the brace closing the one at the start of `s`.
 pub fn find_matching_brace(s: &str) -> Option<usize> {
-    let mut depth = 0;
+    let mut depth = 0usize;
     for (idx, ch) in s.char_indices() {
-        if ch == '{' {
-            depth += 1;
-        } else if ch == '}' {
-            depth -= 1;
-            if depth == 0 {
-                return Some(idx);
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(idx);
+                }
             }
+            _ => {}
         }
     }
     None
 }
 
-pub fn map_script_char(c: char, is_super: bool) -> char {
+const MATH_FUNCTIONS: &[&str] = &[
+    "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+    "coth", "ln", "log", "lg", "exp", "lim", "liminf", "limsup", "sup", "inf", "max", "min", "det",
+    "deg", "dim", "ker", "gcd", "lcm", "arg", "Pr", "hom",
+];
+
+fn accent(name: &str) -> Option<char> {
+    Some(match name {
+        "overline" | "bar" => '\u{0305}',
+        "ddot" => '\u{0308}',
+        "check" => '\u{030C}',
+        "tilde" | "widetilde" => '\u{0303}',
+        "vec" | "overrightarrow" => '\u{20D7}',
+        "hat" | "widehat" => '\u{0302}',
+        "dot" => '\u{0307}',
+        "underline" => '\u{0332}',
+        _ => return None,
+    })
+}
+
+fn blackboard(letter: &str) -> Option<&'static str> {
+    Some(match letter {
+        "R" => "ℝ",
+        "N" => "ℕ",
+        "Z" => "ℤ",
+        "Q" => "ℚ",
+        "C" => "ℂ",
+        "P" => "ℙ",
+        "F" => "𝔽",
+        "K" => "𝕂",
+        "E" => "𝔼",
+        "H" => "ℍ",
+        _ => return None,
+    })
+}
+
+fn symbol(name: &str) -> Option<&'static str> {
+    Some(match name {
+        // Dots
+        "dots" | "ldots" => "…",
+        "cdots" => "⋯",
+        "ddots" => "⋱",
+        "vdots" => "⋮",
+
+        // Spacing
+        "quad" => "   ",
+        "qquad" => "      ",
+
+        // Modulo
+        "bmod" | "mod" => " mod ",
+
+        // Cryptography operators
+        "oplus" => "⊕",
+        "otimes" => "⊗",
+        "odot" => "⊙",
+
+        // Large operators & calculus
+        "sum" => "∑",
+        "prod" => "∏",
+        "coprod" => "∐",
+        "int" => "∫",
+        "iint" => "∬",
+        "iiint" => "∭",
+        "oint" => "∮",
+        "bigcup" => "⋃",
+        "bigcap" => "⋂",
+        "partial" => "∂",
+        "nabla" => "∇",
+        "infty" => "∞",
+
+        // Logic & arrows
+        "iff" | "Longleftrightarrow" => "⟺",
+        "implies" | "Longrightarrow" => "⟹",
+        "impliedby" | "Longleftarrow" => "⟸",
+        "Rightarrow" => "⇒",
+        "Leftarrow" => "⇐",
+        "Leftrightarrow" => "⇔",
+        "longleftrightarrow" => "⟷",
+        "leftrightarrow" => "↔",
+        "rightarrow" | "to" => "→",
+        "longrightarrow" => "⟶",
+        "leftarrow" | "gets" => "←",
+        "longleftarrow" => "⟵",
+        "mapsto" => "↦",
+        "uparrow" => "↑",
+        "downarrow" => "↓",
+        "forall" => "∀",
+        "exists" => "∃",
+        "nexists" => "∄",
+        "land" | "wedge" => "∧",
+        "lor" | "vee" => "∨",
+        "neg" | "lnot" => "¬",
+        "top" => "⊤",
+        "bot" => "⊥",
+        "vdash" => "⊢",
+        "vDash" | "models" => "⊨",
+        "qed" | "blacksquare" => "∎",
+
+        // Set theory & relations
+        "in" => "∈",
+        "notin" => "∉",
+        "ni" => "∋",
+        "subseteq" => "⊆",
+        "supseteq" => "⊇",
+        "subsetneq" => "⊊",
+        "supsetneq" => "⊋",
+        "subset" => "⊂",
+        "supset" => "⊃",
+        "cup" => "∪",
+        "cap" => "∩",
+        "setminus" => "∖",
+        "emptyset" | "empty" | "varnothing" => "∅",
+        "mid" => "∣",
+        "nmid" => "∤",
+
+        // Arithmetic & comparison
+        "pm" => "±",
+        "mp" => "∓",
+        "cdot" => "·",
+        "times" => "×",
+        "div" => "÷",
+        "ast" => "∗",
+        "star" => "⋆",
+        "circ" => "∘",
+        "bullet" => "•",
+        "leq" | "le" => "≤",
+        "geq" | "ge" => "≥",
+        "ll" => "≪",
+        "gg" => "≫",
+        "neq" | "ne" => "≠",
+        "approx" => "≈",
+        "equiv" => "≡",
+        "sim" => "∼",
+        "simeq" => "≃",
+        "cong" => "≅",
+        "propto" => "∝",
+        "parallel" => "∥",
+        "perp" => "⟂",
+
+        // Delimiters
+        "langle" => "⟨",
+        "rangle" => "⟩",
+        "lceil" => "⌈",
+        "rceil" => "⌉",
+        "lfloor" => "⌊",
+        "rfloor" => "⌋",
+        "lvert" | "rvert" | "vert" => "|",
+        "lVert" | "rVert" | "Vert" => "‖",
+        "colon" => ":",
+
+        // Misc
+        "aleph" => "ℵ",
+        "ell" => "ℓ",
+        "hbar" => "ℏ",
+        "angle" => "∠",
+        "triangle" => "△",
+        "square" => "□",
+        "prime" => "′",
+
+        // Greek letters
+        "alpha" => "α",
+        "beta" => "β",
+        "gamma" => "γ",
+        "Gamma" => "Γ",
+        "delta" => "δ",
+        "Delta" => "Δ",
+        "epsilon" | "varepsilon" => "ε",
+        "zeta" => "ζ",
+        "eta" => "η",
+        "theta" => "θ",
+        "vartheta" => "ϑ",
+        "Theta" => "Θ",
+        "iota" => "ι",
+        "kappa" => "κ",
+        "lambda" => "λ",
+        "Lambda" => "Λ",
+        "mu" => "μ",
+        "nu" => "ν",
+        "xi" => "ξ",
+        "Xi" => "Ξ",
+        "pi" => "π",
+        "varpi" => "ϖ",
+        "Pi" => "Π",
+        "rho" => "ρ",
+        "varrho" => "ϱ",
+        "sigma" => "σ",
+        "varsigma" => "ς",
+        "Sigma" => "Σ",
+        "tau" => "τ",
+        "upsilon" => "υ",
+        "Upsilon" => "Υ",
+        "phi" => "φ",
+        "varphi" => "ϕ",
+        "Phi" => "Φ",
+        "chi" => "χ",
+        "psi" => "ψ",
+        "Psi" => "Ψ",
+        "omega" => "ω",
+        "Omega" => "Ω",
+
+        _ => return None,
+    })
+}
+
+/// Maps a character to its Unicode super- or subscript form, if one exists.
+pub fn map_script_char(c: char, is_super: bool) -> Option<char> {
     if is_super {
-        match c {
+        Some(match c {
             '0' => '⁰',
             '1' => '¹',
             '2' => '²',
@@ -462,10 +534,12 @@ pub fn map_script_char(c: char, is_super: bool) -> char {
             'y' => 'ʸ',
             'z' => 'ᶻ',
             'T' => 'ᵀ',
-            _ => c,
-        }
+            '′' => '′',
+            '∗' | '*' => '*',
+            _ => return None,
+        })
     } else {
-        match c {
+        Some(match c {
             '0' => '₀',
             '1' => '₁',
             '2' => '₂',
@@ -483,6 +557,7 @@ pub fn map_script_char(c: char, is_super: bool) -> char {
             ')' => '₎',
             'a' => 'ₐ',
             'e' => 'ₑ',
+            'h' => 'ₕ',
             'o' => 'ₒ',
             'x' => 'ₓ',
             'i' => 'ᵢ',
@@ -492,45 +567,57 @@ pub fn map_script_char(c: char, is_super: bool) -> char {
             'm' => 'ₘ',
             'n' => 'ₙ',
             'p' => 'ₚ',
+            'r' => 'ᵣ',
             's' => 'ₛ',
             't' => 'ₜ',
-            _ => c,
-        }
+            'u' => 'ᵤ',
+            'v' => 'ᵥ',
+            _ => return None,
+        })
     }
 }
 
+/// Converts `x^2`, `a_{n+1}` etc. into Unicode scripts.
+/// If a group contains a character without a Unicode script form, the group is kept
+/// readable as `_b` or `^(...)` instead of silently dropping the marker.
 pub fn convert_sub_and_superscripts(input: &str) -> String {
     let mut out = String::new();
-    let chars: Vec<char> = input.chars().collect();
-    let mut i = 0;
+    let mut rest = input;
 
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '^' || c == '_' {
-            let is_super = c == '^';
-            i += 1;
-            if i >= chars.len() {
-                out.push(c);
-                break;
-            }
+    while let Some(pos) = rest.find(['^', '_']) {
+        out.push_str(&rest[..pos]);
+        let marker = &rest[pos..pos + 1];
+        let is_super = marker == "^";
+        let after = &rest[pos + 1..];
 
-            if chars[i] == '{' {
-                i += 1;
-                while i < chars.len() && chars[i] != '}' {
-                    out.push(map_script_char(chars[i], is_super));
-                    i += 1;
-                }
-                if i < chars.len() && chars[i] == '}' {
-                    i += 1;
-                }
-            } else {
-                out.push(map_script_char(chars[i], is_super));
-                i += 1;
+        let (group, remaining) = if let Some(braced) = after.strip_prefix('{') {
+            match find_matching_brace(after) {
+                Some(close) => (&after[1..close], &after[close + 1..]),
+                None => (braced, ""),
             }
+        } else if let Some(c) = after.chars().next() {
+            (&after[..c.len_utf8()], &after[c.len_utf8()..])
         } else {
-            out.push(c);
-            i += 1;
+            out.push_str(marker);
+            rest = after;
+            break;
+        };
+
+        let mapped: Option<String> = group
+            .chars()
+            .map(|c| map_script_char(c, is_super))
+            .collect();
+        match mapped {
+            Some(s) if !s.is_empty() => out.push_str(&s),
+            _ if group.chars().count() == 1 => {
+                out.push_str(marker);
+                out.push_str(group);
+            }
+            _ => out.push_str(&format!("{marker}({group})")),
         }
+        rest = remaining;
     }
+
+    out.push_str(rest);
     out
 }

@@ -73,7 +73,7 @@ fn init() -> Result<AppState> {
     let path = PathBuf::from(&arg);
 
     if !path.exists() {
-        return Err(eyre!("Pfad existiert nicht: {}", path.display()));
+        return Err(eyre!("Path does not exist: {}", path.display()));
     }
 
     if path.is_file() {

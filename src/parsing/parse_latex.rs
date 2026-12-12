@@ -351,7 +351,7 @@ pub fn replace_binom(input: &str) -> String {
                             if let Some(close2) = find_matching_brace(&rem[open2..]) {
                                 let k = &rem[open2 + 1..open2 + close2];
                                 let total_len = 6 + open1 + close1 + 1 + open2 + close2 + 1;
-                                let replacement = format!("({} über {})", n.trim(), k.trim());
+                                let replacement = format!("({} choose {})", n.trim(), k.trim());
                                 res.replace_range(start..start + total_len, &replacement);
                                 continue;
                             }

@@ -75,7 +75,7 @@ pub fn render_card_view(frame: &mut Frame, app_state: &AppState) {
         "0/0".to_string()
     };
 
-    let title_block = Paragraph::new(format!("Deck: {} | Karte: {}", deck.title, progress))
+    let title_block = Paragraph::new(format!("Deck: {} | Card: {}", deck.title, progress))
         .block(
             Block::bordered()
                 .border_type(BorderType::Rounded)
@@ -89,13 +89,13 @@ pub fn render_card_view(frame: &mut Frame, app_state: &AppState) {
             CardKind::SingleLine => " [Single-Line] ",
             CardKind::Reversed => " [Reversed ⇄] ",
             CardKind::MultiLine => " [Multi-Line] ",
-            CardKind::Cloze => " [Cloze / Lückentext] ",
+            CardKind::Cloze => " [Cloze] ",
         };
 
         let title = if app_state.show_answer {
-            format!(" Karte (Aufgedeckt){} ", kind_badge)
+            format!(" Card (Revealed){} ", kind_badge)
         } else {
-            format!(" Karte{} ", kind_badge)
+            format!(" Card{} ", kind_badge)
         };
 
         let question_rendered = render_math_in_text(&card.question);

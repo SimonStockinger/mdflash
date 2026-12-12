@@ -355,7 +355,7 @@ pub fn make_cloze_card(line: &str) -> Option<FlashCard> {
     Some(FlashCard {
         question: question.trim().to_string(),
         answer: format!(
-            "Lösung: {}\n\nVollständiger Satz:\n{}",
+            "Answer: {}\n\nFull sentence:\n{}",
             answers.join(", "),
             line
         ),

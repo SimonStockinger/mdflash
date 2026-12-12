@@ -1,18 +1,29 @@
 use std::env;
-use std::path::PathBuf;
 
 use color_eyre::eyre::Result;
 use crossterm::event::{self, Event};
 use ratatui::DefaultTerminal;
 
 use mdflash::app::App;
+use mdflash::cli::{Command, USAGE, parse_args};
 use mdflash::rendering::views::render;
 
 fn main() -> Result<()> {
     color_eyre::install()?;
 
-    let arg = env::args().nth(1).unwrap_or_else(|| ".".to_string());
-    let mut app = App::open(PathBuf::from(arg))?;
+    let options = match parse_args(env::args().skip(1)) {
+        Ok(Command::Run(options)) => options,
+        Ok(Command::Help) => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+
+    let mut app = App::open(&options.path, options.shuffle)?;
 
     let terminal = ratatui::init();
     let res = run(terminal, &mut app);

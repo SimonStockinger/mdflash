@@ -65,7 +65,8 @@ When is $f: \mathbb{R} \to \mathbb{R}$ continuous in $x_0$?::$\forall \varepsilo
 | **Markdown** | Bold, italic, strikethrough, inline code, fenced code blocks, backslash escapes |
 | **LaTeX** | `$inline$` and `$$block$$` math converted to Unicode: Greek letters, operators, arrows, number sets, fractions, roots, sub- and superscripts, accents, matrices |
 | **Safe parsing** | `::` inside code or math (e.g. `` `Vec::new()` ``) does not split a card; `$5 and $10` stays text; `a == b` is not a gap |
-| **Themes** | Plain text styles by default (readable with any terminal theme), optional color palette with `--color` |
+| **Themes** | Plain text styles by default, optional color palette with `--color` |
+| **Background** | Dark grey background by default; `--transparent` keeps the terminal's own background |
 
 ### Studying
 
@@ -98,7 +99,8 @@ mdflash path/to/decks/     # open a directory
 mdflash path/to/deck.md    # open a deck directly
 mdflash -s deck.md         # shuffle the cards
 mdflash -c decks/          # use colors
-mdflash -sc decks/         # short options can be combined
+mdflash -t decks/          # keep the terminal's background
+mdflash -sct decks/        # short options can be combined
 mdflash --help             # show all options
 ```
 
@@ -106,6 +108,7 @@ mdflash --help             # show all options
 |--------|-------------|
 | `-s`, `--shuffle` | Show the cards of each deck in random order |
 | `-c`, `--color` | Use colors (default: plain text styles only) |
+| `-t`, `--transparent` | Keep the terminal's background (default: dark grey) |
 | `-h`, `--help` | Print the help |
 
 ### Keys

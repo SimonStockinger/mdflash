@@ -1,14 +1,18 @@
 //! All styles used by the UI in one place.
 //!
-//! Without `--color` the UI only uses text attributes (bold, italic, reversed, ...) and the
-//! terminal's own foreground and background, so it is readable with any terminal theme.
-//! With `--color` a calm palette of the 16 standard ANSI colors is used; these are defined by
-//! the terminal theme as well, so they adapt to light and dark backgrounds.
+//! Without `--color` the UI only uses text attributes (bold, italic, reversed, ...).
+//! With `--color` a calm palette of the 16 standard ANSI colors is used.
+//!
+//! By default the whole screen is filled with a dark grey background and light text, so the
+//! UI looks the same in any terminal. With `--transparent` the terminal's own background and
+//! foreground are kept instead.
 
 use ratatui::style::{Color, Modifier, Style};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
+    /// Base style of the whole screen (background and default text color)
+    pub background: Style,
     /// Secondary information: help line, card counts, card type badge
     pub muted: Style,
     /// Header line (deck or directory name)
@@ -36,11 +40,31 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub fn new(color: bool) -> Self {
-        if color {
+    pub fn new(color: bool, transparent: bool) -> Self {
+        let theme = if color {
             Self::colored()
         } else {
             Self::plain()
+        };
+        if transparent {
+            theme.transparent()
+        } else {
+            theme
+        }
+    }
+
+    /// Dark grey background with light text (256-color palette, works without true color).
+    fn dark_background() -> Style {
+        Style::default()
+            .bg(Color::Indexed(235))
+            .fg(Color::Indexed(252))
+    }
+
+    /// Keeps the terminal's own background and foreground.
+    pub fn transparent(self) -> Self {
+        Self {
+            background: Style::default(),
+            ..self
         }
     }
 
@@ -48,6 +72,7 @@ impl Theme {
     pub fn plain() -> Self {
         let none = Style::default();
         Self {
+            background: Self::dark_background(),
             muted: none.add_modifier(Modifier::DIM),
             header: none.add_modifier(Modifier::BOLD),
             border: none,
@@ -67,6 +92,7 @@ impl Theme {
     pub fn colored() -> Self {
         let none = Style::default();
         Self {
+            background: Self::dark_background(),
             muted: none.fg(Color::Gray),
             header: none.fg(Color::LightBlue).add_modifier(Modifier::BOLD),
             border: none.fg(Color::Gray),

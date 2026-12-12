@@ -10,17 +10,19 @@ Arguments:
   [PATH]  A deck file (.md) or a directory of decks [default: .]
 
 Options:
-  -s, --shuffle  Show the cards of each deck in random order
-  -c, --color    Use colors (default: plain text styles only)
-  -h, --help     Print this help
+  -s, --shuffle      Show the cards of each deck in random order
+  -c, --color        Use colors (default: plain text styles only)
+  -t, --transparent  Keep the terminal's background (default: dark grey)
+  -h, --help         Print this help
 
-Short options can be combined, e.g. -sc";
+Short options can be combined, e.g. -sct";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     pub path: PathBuf,
     pub shuffle: bool,
     pub color: bool,
+    pub transparent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +40,7 @@ where
     let mut path = None;
     let mut shuffle = false;
     let mut color = false;
+    let mut transparent = false;
     let mut only_positional = false;
 
     for arg in args {
@@ -63,6 +66,7 @@ where
             match flag.as_str() {
                 "-s" | "--shuffle" => shuffle = true,
                 "-c" | "--color" => color = true,
+                "-t" | "--transparent" => transparent = true,
                 "-h" | "--help" => return Ok(Command::Help),
                 "--" => only_positional = true,
                 _ => return Err(format!("Unknown option: {flag}\n\n{USAGE}")),
@@ -74,5 +78,6 @@ where
         path: path.unwrap_or_else(|| PathBuf::from(".")),
         shuffle,
         color,
+        transparent,
     }))
 }

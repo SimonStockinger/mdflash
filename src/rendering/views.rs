@@ -12,6 +12,11 @@ use crate::parsing::parse_markdown::parse_markdown_to_text;
 use crate::theme::Theme;
 
 pub fn render(frame: &mut Frame, app: &App, theme: &Theme) {
+    // Fill the whole screen first; the widgets below only patch their own styles on top.
+    Block::new()
+        .style(theme.background)
+        .render(frame.area(), frame.buffer_mut());
+
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(3), // Header
         Constraint::Fill(1),   // Directory list or flashcard

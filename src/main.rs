@@ -25,7 +25,7 @@ fn main() -> Result<()> {
     };
 
     let mut app = App::open(&options.path, options.shuffle)?;
-    let theme = Theme::new(options.color);
+    let theme = Theme::new(options.color, options.transparent);
 
     let terminal = ratatui::init();
     let res = run(terminal, &mut app, &theme);

@@ -7,10 +7,15 @@ fn run(path: &str, shuffle: bool) -> Command {
 }
 
 fn run_with(path: &str, shuffle: bool, color: bool) -> Command {
+    run_full(path, shuffle, color, false)
+}
+
+fn run_full(path: &str, shuffle: bool, color: bool, transparent: bool) -> Command {
     Command::Run(Options {
         path: PathBuf::from(path),
         shuffle,
         color,
+        transparent,
     })
 }
 
@@ -85,4 +90,22 @@ fn combined_short_flags() {
             .unwrap_err()
             .starts_with("Unknown option: -x")
     );
+}
+
+#[test]
+fn transparent_is_off_by_default() {
+    assert_eq!(
+        parse_args(["deck.md"]),
+        Ok(run_full("deck.md", false, false, false))
+    );
+}
+
+#[test]
+fn transparent_flags() {
+    assert_eq!(parse_args(["-t"]), Ok(run_full(".", false, false, true)));
+    assert_eq!(
+        parse_args(["--transparent", "deck.md"]),
+        Ok(run_full("deck.md", false, false, true))
+    );
+    assert_eq!(parse_args(["-sct"]), Ok(run_full(".", true, true, true)));
 }

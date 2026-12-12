@@ -57,24 +57,24 @@ pub fn render_math_in_text(input: &str) -> String {
 pub fn convert_latex_symbols(latex: &str) -> String {
     let mut s = latex.to_string();
 
-    // Punkte VOR den Akzenten auflösen
+    // Resolve dots BEFORE the accents
     s = s.replace(r"\dots", "…");
     s = s.replace(r"\cdots", "⋯");
     s = s.replace(r"\ddots", "⋱");
     s = s.replace(r"\vdots", "⋮");
 
-    // Danach erst Akzente und andere Befehle...
+    // Only then accents and other commands...
     s = replace_accents(&s);
     // ...
 
-    // 1. Spezifische Umgebungen & Brüche
+    // 1. Specific environments & fractions
     s = replace_matrix_environments(&s);
     s = replace_binom(&s);
     s = replace_frac_cmd(&s, r"\tfrac");
     s = replace_frac_cmd(&s, r"\dfrac");
     s = replace_frac_cmd(&s, r"\frac");
 
-    // 2. Unäre Befehle & Akzente
+    // 2. Unary commands & accents
     s = replace_accents(&s);
     s = replace_unary_cmd(&s, r"\sqrt", "√");
     s = replace_unary_cmd(&s, r"\textbf", "");
@@ -83,7 +83,7 @@ pub fn convert_latex_symbols(latex: &str) -> String {
     s = replace_unary_cmd(&s, r"\mathit", "");
     s = replace_unary_cmd(&s, r"\text", "");
 
-    // 3. Delimiter & Abstände bereinigen
+    // 3. Clean up delimiters & spacing
     s = s.replace(r"\left", "");
     s = s.replace(r"\right", "");
     s = s.replace(r"\,", " ");
@@ -94,16 +94,16 @@ pub fn convert_latex_symbols(latex: &str) -> String {
     s = s.replace(r"\{", "{");
     s = s.replace(r"\}", "}");
 
-    // 4. Modulo & Verwandtes VOR \pm matchen
+    // 4. Match modulo & related BEFORE \pm
     s = replace_unary_cmd(&s, r"\pmod", " mod ");
     s = s.replace(r"\bmod", " mod ");
 
-    // 5. Kryptographie-Operatoren
+    // 5. Cryptography operators
     s = s.replace(r"\oplus", "⊕");
     s = s.replace(r"\otimes", "⊗");
     s = s.replace(r"\odot", "⊙");
 
-    // 6. Blackboard & Zahlenmengen
+    // 6. Blackboard bold & number sets
     s = s.replace(r"\mathbb{R}", "ℝ");
     s = s.replace(r"\mathbb{N}", "ℕ");
     s = s.replace(r"\mathbb{Z}", "ℤ");
@@ -111,7 +111,7 @@ pub fn convert_latex_symbols(latex: &str) -> String {
     s = s.replace(r"\mathbb{C}", "ℂ");
     s = s.replace(r"\mathbb{P}", "ℙ");
 
-    // 7. Große Operatoren & Analysis
+    // 7. Large operators & calculus
     s = s.replace(r"\sum", "∑");
     s = s.replace(r"\prod", "∏");
     s = s.replace(r"\coprod", "∐");
@@ -123,7 +123,7 @@ pub fn convert_latex_symbols(latex: &str) -> String {
     s = s.replace(r"\nabla", "∇");
     s = s.replace(r"\infty", "∞");
 
-    // 8. Standard-Mathematikfunktionen
+    // 8. Standard math functions
     for func in &[
         "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh",
         "tanh", "coth", "ln", "log", "exp", "lim", "sup", "inf", "max", "min", "det", "deg", "gcd",
@@ -132,7 +132,7 @@ pub fn convert_latex_symbols(latex: &str) -> String {
         s = s.replace(&format!(r"\{func}"), func);
     }
 
-    // 9. Logik & Pfeile
+    // 9. Logic & arrows
     s = s.replace(r"\iff", "⟺");
     s = s.replace(r"\implies", "⟹");
     s = s.replace(r"\impliedby", "⟸");
@@ -156,7 +156,7 @@ pub fn convert_latex_symbols(latex: &str) -> String {
     s = s.replace(r"\vDash", "⊨");
     s = s.replace(r"\qed", "∎");
 
-    // 10. Mengenlehre & Relationen
+    // 10. Set theory & relations
     s = s.replace(r"\notin", "∉");
     s = s.replace(r"\in", "∈");
     s = s.replace(r"\subseteq", "⊆");
@@ -170,7 +170,7 @@ pub fn convert_latex_symbols(latex: &str) -> String {
     s = s.replace(r"\emptyset", "∅");
     s = s.replace(r"\empty", "∅");
 
-    // 11. Arithmetik & Vergleich
+    // 11. Arithmetic & comparison
     s = s.replace(r"\pm", "±");
     s = s.replace(r"\mp", "∓");
     s = s.replace(r"\cdot", "·");
@@ -199,7 +199,7 @@ pub fn convert_latex_symbols(latex: &str) -> String {
     s = s.replace(r"\ddots", "⋱");
     s = s.replace(r"\vdots", "⋮");
 
-    // 12. Griechische Buchstaben
+    // 12. Greek letters
     s = s.replace(r"\alpha", "α");
     s = s.replace(r"\beta", "β");
     s = s.replace(r"\gamma", "γ");
@@ -247,7 +247,7 @@ pub fn convert_latex_symbols(latex: &str) -> String {
 pub fn replace_accents(input: &str) -> String {
     let mut res = input.to_string();
     let accents = [
-        (r"\overline", '\u{0305}'), // Längere Befehle zuerst prüfen
+        (r"\overline", '\u{0305}'), // Check longer commands first
         (r"\ddot", '\u{0308}'),
         (r"\check", '\u{030C}'),
         (r"\tilde", '\u{0303}'),

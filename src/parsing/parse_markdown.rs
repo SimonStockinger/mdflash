@@ -48,7 +48,7 @@ pub fn parse_markdown_line(line: &str) -> Line<'static> {
             continue;
         }
 
-        // Durchgestrichen ~~...~~
+        // Strikethrough ~~...~~
         if c == '~' {
             let mut clone_iter = chars.clone();
             clone_iter.next();
@@ -75,7 +75,7 @@ pub fn parse_markdown_line(line: &str) -> Line<'static> {
             }
         }
 
-        // Fett & Kursiv (***, **, *, ___, __, _)
+        // Bold & italic (***, **, *, ___, __, _)
         if c == '*' || c == '_' {
             let marker = c;
             let count = count_markers(&mut chars.clone(), marker);
@@ -227,13 +227,13 @@ pub fn parse_cards(body: &str) -> Vec<FlashCard> {
     while i < lines.len() {
         let line = lines[i].trim();
 
-        // Abschnitte oder Blockquotes (> ...) überspringen
+        // Skip sections or blockquotes (> ...)
         if line.starts_with('#') || line.starts_with('>') || line.is_empty() {
             i += 1;
             continue;
         }
 
-        // Markdown-Tabellen ignorieren
+        // Ignore Markdown tables
         if line.starts_with('|') {
             i += 1;
             continue;
@@ -244,7 +244,7 @@ pub fn parse_cards(body: &str) -> Vec<FlashCard> {
             continue;
         }
 
-        // Multi-Line Card (Frage gefolgt von einer Zeile mit "?")
+        // Multi-line card (question followed by a line containing "?")
         if i + 1 < lines.len() && is_multiline_separator(lines[i + 1].trim()) {
             let question = line.to_string();
             let mut answer_lines = Vec::new();
@@ -252,7 +252,7 @@ pub fn parse_cards(body: &str) -> Vec<FlashCard> {
 
             while i < lines.len() {
                 let curr = lines[i].trim();
-                // Abbruchbedingung: Neuer Header, neue Singleline/Reversed/Cloze-Karte oder nächster Trenner
+                // Stop condition: new header, new single-line/reversed/cloze card, or next separator
                 if curr.starts_with('#')
                     || curr.starts_with('>')
                     || curr.starts_with('|')

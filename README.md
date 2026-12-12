@@ -76,8 +76,11 @@ When is $f: \mathbb{R} \to \mathbb{R}$ continuous in $x_0$?::$\forall \varepsilo
 
 ## Installation
 **Prerequisites:**
-- A recent stable Rust toolchain (the crate uses edition 2024) — install via [rustup](https://rustup.rs/)
 - A terminal with Unicode support (for math symbols and box drawing)
+- For installing with Cargo or building from source: a recent stable Rust toolchain (the crate uses edition 2024) — install via [rustup](https://rustup.rs/)
+
+### Pre-built Binary
+Download the archive for your platform from the [releases page](#releases), extract it and put `mdflash` (or `mdflash.exe`) somewhere on your `PATH`.
 
 ### Cargo
 
@@ -136,7 +139,41 @@ mdflash --help             # show all options
 </details>
 
 ## Releases
-There are no pre-built binaries yet; install with Cargo or build from source.
+### Pre-built Binaries
+Download from the [releases page](https://github.com/SimonStockinger/mdFlash/releases).
+
+| Platform | Archive |
+|----------|---------|
+| Linux x86_64 | `mdflash-v<version>-x86_64-unknown-linux-musl.tar.gz` |
+| Linux ARM64 | `mdflash-v<version>-aarch64-unknown-linux-musl.tar.gz` |
+| macOS x86_64 | `mdflash-v<version>-x86_64-apple-darwin.tar.gz` |
+| macOS ARM64 (Apple Silicon) | `mdflash-v<version>-aarch64-apple-darwin.tar.gz` |
+| Windows x86_64 | `mdflash-v<version>-x86_64-pc-windows-msvc.zip` |
+
+Each archive contains the binary, this README and the license. The Linux binaries are statically linked and run on any distribution. `SHA256SUMS.txt` lists the checksums of all archives:
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+**macOS:** the binaries are not signed or notarized. If macOS blocks the first start, remove the quarantine flag:
+
+```bash
+xattr -d com.apple.quarantine ./mdflash
+```
+
+### Creating a Release
+Releases are built by [GitHub Actions](.github/workflows/release.yml):
+
+1. Set the new `version` in `Cargo.toml` and commit it.
+2. Tag the commit with the same version and push the tag:
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+3. The workflow runs formatting, lint and test checks, builds all platforms and publishes the release with generated release notes. It fails if the tag does not match the version in `Cargo.toml`.
+
+Running the workflow manually from the Actions tab builds all binaries as downloadable artifacts without publishing a release.
 
 ### Building from Source
 
@@ -184,6 +221,7 @@ mdflash/
 │   └── rendering/
 │       └── views.rs             # Directory and card views
 ├── tests/                       # Integration tests
+├── .github/workflows/           # Release builds
 ├── test_directory/              # Sample decks
 └── markdown_flashcard_format_guide_en.md
 ```

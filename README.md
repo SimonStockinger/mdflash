@@ -11,6 +11,10 @@ flashcards.md
 
 `mdflash -s` / `mdflash --shuffle` shows the cards of each deck in random order (can be combined with a path)
 
+`mdflash -c` / `mdflash --color` uses colors; by default only bold, italic and reversed text are used, which is readable with any terminal theme
+
+Short options can be combined, e.g. `mdflash -sc decks/`
+
 `mdflash --help` prints all options
 
 ## Keys

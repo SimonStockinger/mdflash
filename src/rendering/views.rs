@@ -1,7 +1,6 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style, Stylize};
-use ratatui::text::{Line, Span};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{
     Block, BorderType, List, ListItem, ListState, Padding, Paragraph, StatefulWidget, Widget, Wrap,
 };
@@ -10,8 +9,9 @@ use crate::app::{App, Screen};
 use crate::directory::{DirEntry, EntryKind};
 use crate::model::CardKind;
 use crate::parsing::parse_markdown::parse_markdown_to_text;
+use crate::theme::Theme;
 
-pub fn render(frame: &mut Frame, app: &App) {
+pub fn render(frame: &mut Frame, app: &App, theme: &Theme) {
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(3), // Header
         Constraint::Fill(1),   // Directory list or flashcard
@@ -21,85 +21,87 @@ pub fn render(frame: &mut Frame, app: &App) {
     .areas(frame.area());
 
     match app.screen {
-        Screen::Directory => render_directory_view(frame, app, header, body),
-        Screen::Deck => render_card_view(frame, app, header, body),
+        Screen::Directory => render_directory_view(frame, app, theme, header, body),
+        Screen::Deck => render_card_view(frame, app, theme, header, body),
     }
-    render_footer(frame, app, footer);
+    render_footer(frame, app, theme, footer);
 }
 
-fn header_block() -> Block<'static> {
-    Block::bordered()
-        .border_type(BorderType::Rounded)
-        .padding(Padding::horizontal(1))
+fn render_header(frame: &mut Frame, theme: &Theme, area: Rect, title: String, app: &App) {
+    let mut spans = vec![Span::styled(title, theme.header)];
+    if app.shuffle {
+        spans.push(Span::styled("  ·  shuffled", theme.muted));
+    }
+
+    Paragraph::new(Line::from(spans))
+        .block(
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(theme.border)
+                .padding(Padding::horizontal(1)),
+        )
+        .render(area, frame.buffer_mut());
 }
 
-fn shuffle_badge(app: &App) -> &'static str {
-    if app.shuffle { "  |  Shuffle: on" } else { "" }
-}
-
-pub fn render_directory_view(frame: &mut Frame, app: &App, header: Rect, body: Rect) {
+pub fn render_directory_view(
+    frame: &mut Frame,
+    app: &App,
+    theme: &Theme,
+    header: Rect,
+    body: Rect,
+) {
     let dir = app
         .dir
         .as_ref()
         .map(|d| d.display().to_string())
         .unwrap_or_default();
-
-    Paragraph::new(format!("Directory: {dir}{}", shuffle_badge(app)))
-        .block(header_block())
-        .style(Style::default().fg(Color::Cyan))
-        .render(header, frame.buffer_mut());
+    render_header(frame, theme, header, dir, app);
 
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .title(" Decks ")
-        .padding(Padding::horizontal(1))
-        .fg(Color::DarkGray);
+        .border_style(theme.border)
+        .title(Span::styled(" Decks ", theme.muted))
+        .padding(Padding::horizontal(1));
 
     if app.entries.is_empty() {
-        Paragraph::new("No decks or folders here.")
+        Paragraph::new(Span::styled("No decks or folders here.", theme.muted))
             .block(block)
             .render(body, frame.buffer_mut());
         return;
     }
 
-    let items: Vec<ListItem> = app.entries.iter().map(directory_item).collect();
+    let items: Vec<ListItem> = app
+        .entries
+        .iter()
+        .map(|entry| directory_item(entry, theme))
+        .collect();
     let list = List::new(items)
         .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(Color::Rgb(50, 50, 70))
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("▶ ");
+        .highlight_style(theme.selection)
+        .highlight_symbol("› ");
 
     let mut state = ListState::default().with_selected(Some(app.selected));
     StatefulWidget::render(list, body, frame.buffer_mut(), &mut state);
 }
 
-fn directory_item(entry: &DirEntry) -> ListItem<'static> {
+fn directory_item(entry: &DirEntry, theme: &Theme) -> ListItem<'static> {
     let line = match entry.kind {
-        EntryKind::Parent => Line::from(Span::styled("↩ ..", Style::default().fg(Color::Gray))),
-        EntryKind::Directory => Line::from(Span::styled(
-            format!("📁 {}/", entry.name),
-            Style::default().fg(Color::Blue),
-        )),
+        EntryKind::Parent => Line::from(Span::styled("..", theme.muted)),
+        EntryKind::Directory => {
+            Line::from(Span::styled(format!("{}/", entry.name), theme.directory))
+        }
         EntryKind::Deck => {
-            let mut spans = vec![Span::styled(
-                format!("📄 {}", entry.name),
-                Style::default().fg(Color::White),
-            )];
+            let mut spans = vec![Span::raw(entry.name.clone())];
             if let Some(title) = entry.title.as_ref().filter(|t| **t != stem(&entry.name)) {
-                spans.push(Span::styled(
-                    format!("  {title}"),
-                    Style::default().fg(Color::Cyan),
-                ));
+                spans.push(Span::raw("  "));
+                spans.push(Span::styled(title.clone(), theme.deck_title));
             }
             let count = match entry.card_count {
-                Some(1) => "  (1 card)".to_string(),
-                Some(n) => format!("  ({n} cards)"),
-                None => "  (unreadable)".to_string(),
+                Some(1) => "  · 1 card".to_string(),
+                Some(n) => format!("  · {n} cards"),
+                None => "  · unreadable".to_string(),
             };
-            spans.push(Span::styled(count, Style::default().fg(Color::DarkGray)));
+            spans.push(Span::styled(count, theme.muted));
             Line::from(spans)
         }
     };
@@ -112,7 +114,7 @@ fn stem(file_name: &str) -> &str {
         .map_or(file_name, |(stem, _)| stem)
 }
 
-pub fn render_card_view(frame: &mut Frame, app: &App, header: Rect, body: Rect) {
+pub fn render_card_view(frame: &mut Frame, app: &App, theme: &Theme, header: Rect, body: Rect) {
     let Some(deck) = &app.deck else {
         return;
     };
@@ -122,90 +124,111 @@ pub fn render_card_view(frame: &mut Frame, app: &App, header: Rect, body: Rect) 
     } else {
         format!("{}/{}", app.current_card_index + 1, app.order.len())
     };
-
-    Paragraph::new(format!(
-        "Deck: {} | Card: {}{}",
-        deck.title,
-        progress,
-        shuffle_badge(app)
-    ))
-    .block(header_block())
-    .style(Style::default().fg(Color::Cyan))
-    .render(header, frame.buffer_mut());
+    render_header(
+        frame,
+        theme,
+        header,
+        format!("{}  ·  {progress}", deck.title),
+        app,
+    );
 
     let Some(card) = app.current_card() else {
-        Paragraph::new("No Flashcards found.")
-            .block(
-                Block::bordered()
-                    .border_type(BorderType::Rounded)
-                    .padding(Padding::uniform(1)),
-            )
-            .style(Style::default().fg(Color::Red))
-            .render(body, frame.buffer_mut());
+        Paragraph::new(Span::styled(
+            "No flashcards found in this deck.",
+            theme.error,
+        ))
+        .block(
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(theme.border)
+                .padding(Padding::uniform(1)),
+        )
+        .render(body, frame.buffer_mut());
         return;
     };
 
-    let kind_badge = match card.kind {
-        CardKind::SingleLine => " [Single-Line] ",
-        CardKind::Reversed => " [Reversed ⇄] ",
-        CardKind::MultiLine => " [Multi-Line] ",
-        CardKind::Cloze => " [Cloze] ",
+    let kind = match card.kind {
+        CardKind::SingleLine => "single-line",
+        CardKind::Reversed => "reversed",
+        CardKind::MultiLine => "multi-line",
+        CardKind::Cloze => "cloze",
     };
-
-    let title = if app.show_answer {
-        format!(" Card (Revealed){kind_badge}")
+    let (state, border_style) = if app.show_answer {
+        ("Answer", theme.answer_border)
     } else {
-        format!(" Card{kind_badge}")
+        ("Question", theme.question_border)
     };
+    let title = Line::from(vec![
+        Span::styled(format!(" {state} "), border_style),
+        Span::styled(format!("· {kind} "), theme.muted),
+    ]);
 
-    let raw_text = if app.show_answer {
-        format!(
-            "{}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n{}",
-            card.question, card.answer
-        )
-    } else {
-        card.question.clone()
-    };
+    let mut text = parse_markdown_to_text(&card.question, theme);
+    if app.show_answer {
+        text.lines.push(Line::default());
+        text.lines
+            .push(Line::styled("─".repeat(40), theme.separator));
+        text.lines.push(Line::default());
+        text.lines
+            .extend(parse_markdown_to_text(&card.answer, theme).lines);
+    }
 
-    Paragraph::new(parse_markdown_to_text(&raw_text))
+    Paragraph::new(Text::from(text.lines))
         .block(
             Block::bordered()
                 .title(title)
-                .border_type(BorderType::Double)
-                .padding(Padding::symmetric(3, 2))
-                .fg(if app.show_answer {
-                    Color::Green
-                } else {
-                    Color::Yellow
-                }),
+                .border_type(BorderType::Rounded)
+                .border_style(border_style)
+                .padding(Padding::symmetric(3, 1)),
         )
         .scroll((app.scroll_offset, 0))
         .wrap(Wrap { trim: false })
         .render(body, frame.buffer_mut());
 }
 
-fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
+fn render_footer(frame: &mut Frame, app: &App, theme: &Theme, area: Rect) {
     if let Some(status) = &app.status {
-        Paragraph::new(status.as_str())
-            .style(Style::default().fg(Color::Red))
+        Paragraph::new(Span::styled(status.as_str(), theme.error))
+            .wrap(Wrap { trim: true })
             .render(area, frame.buffer_mut());
         return;
     }
 
-    let help = match app.screen {
-        Screen::Directory => {
-            "[↑/↓ j/k] Select  |  [Enter/→] Open  |  [←/Backspace] Up  |  [S] Shuffle  |  [Esc/Q] Quit"
-        }
-        Screen::Deck if app.can_go_back() => {
-            "[Space] Answer  |  [↑/↓] Scroll  |  [→/J/N] Next  |  [←/K/B] Prev  |  [S] Shuffle  |  [Esc] Decks  |  [Q] Quit"
-        }
-        Screen::Deck => {
-            "[Space] Answer  |  [↑/↓] Scroll  |  [→/J/N] Next  |  [←/K/B] Prev  |  [S] Shuffle  |  [Esc/Q] Quit"
-        }
+    let keys: &[(&str, &str)] = match app.screen {
+        Screen::Directory => &[
+            ("↑↓", "select"),
+            ("enter", "open"),
+            ("←", "up"),
+            ("s", "shuffle"),
+            ("q", "quit"),
+        ],
+        Screen::Deck if app.can_go_back() => &[
+            ("space", "answer"),
+            ("←→", "prev/next"),
+            ("↑↓", "scroll"),
+            ("s", "shuffle"),
+            ("esc", "decks"),
+            ("q", "quit"),
+        ],
+        Screen::Deck => &[
+            ("space", "answer"),
+            ("←→", "prev/next"),
+            ("↑↓", "scroll"),
+            ("s", "shuffle"),
+            ("q", "quit"),
+        ],
     };
 
-    Paragraph::new(help)
-        .style(Style::default().fg(Color::DarkGray))
+    let mut spans = Vec::new();
+    for (i, (key, action)) in keys.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("   ", theme.muted));
+        }
+        spans.push(Span::raw(*key));
+        spans.push(Span::styled(format!(" {action}"), theme.muted));
+    }
+
+    Paragraph::new(Line::from(spans))
         .wrap(Wrap { trim: true })
         .render(area, frame.buffer_mut());
 }

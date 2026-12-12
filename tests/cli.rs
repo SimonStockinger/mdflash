@@ -3,9 +3,14 @@ use std::path::PathBuf;
 use mdflash::cli::{Command, Options, parse_args};
 
 fn run(path: &str, shuffle: bool) -> Command {
+    run_with(path, shuffle, false)
+}
+
+fn run_with(path: &str, shuffle: bool, color: bool) -> Command {
     Command::Run(Options {
         path: PathBuf::from(path),
         shuffle,
+        color,
     })
 }
 
@@ -51,5 +56,33 @@ fn errors() {
         parse_args(["a.md", "b.md"])
             .unwrap_err()
             .starts_with("Unexpected argument: b.md")
+    );
+}
+
+#[test]
+fn color_is_off_by_default() {
+    assert_eq!(
+        parse_args(["deck.md"]),
+        Ok(run_with("deck.md", false, false))
+    );
+}
+
+#[test]
+fn color_flags() {
+    assert_eq!(parse_args(["-c"]), Ok(run_with(".", false, true)));
+    assert_eq!(
+        parse_args(["--color", "deck.md"]),
+        Ok(run_with("deck.md", false, true))
+    );
+}
+
+#[test]
+fn combined_short_flags() {
+    assert_eq!(parse_args(["-sc"]), Ok(run_with(".", true, true)));
+    assert_eq!(parse_args(["-cs", "d/"]), Ok(run_with("d/", true, true)));
+    assert!(
+        parse_args(["-sx"])
+            .unwrap_err()
+            .starts_with("Unknown option: -x")
     );
 }
